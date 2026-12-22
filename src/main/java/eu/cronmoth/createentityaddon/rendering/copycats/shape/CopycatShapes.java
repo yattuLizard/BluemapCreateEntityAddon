@@ -86,6 +86,8 @@ public final class CopycatShapes {
             case "copycats:copycat_folding_door" -> foldingDoor(props);
             case "copycats:copycat_fluid_pipe" -> fluidPipe(props);
             case "copycats:copycat_glass_fluid_pipe" -> glassFluidPipe(props);
+            case "copycats:copycat_cogwheel" -> cogwheel(props);
+            case "copycats:copycat_large_cogwheel" -> largeCogwheel(props);
             case "copycats:copycat_slope" -> slope(props);
             case "copycats:copycat_slope_layer" -> slopeLayer(props);
             case "copycats:copycat_vertical_slope" -> verticalSlope(props);
@@ -488,6 +490,77 @@ public final class CopycatShapes {
         out.add(p(t, null, o(4, 5, 0), s(1, 1, 16), m(0, 0, 0), W, U, D, N, S));
         out.add(p(t, null, o(4 + eps, 6 + eps, 0), s(1, 4 - 2 * eps, 3), m(0, 6, 0), U, D, N));
         out.add(p(t, null, o(4 + eps, 6 + eps, 13), s(1, 4 - 2 * eps, 3), m(0, 6, 13), U, D, S));
+    }
+
+    // ------------------------------------------------------------------
+    // Cogwheels (ports of CopycatCogWheelModelCore and CopycatLargeCogWheelModelCore;
+    // the special case of a cogwheel used as its own material is not drawn)
+    // ------------------------------------------------------------------
+
+    private static PieceTransform cogTransform(int rotation, String axis) {
+        return new PieceTransform().rotateZ(rotation)
+                .rotateY("x".equals(axis) ? 90 : 0)
+                .rotateX("y".equals(axis) ? 90 : 0);
+    }
+
+    private static List<Piece> cogwheel(Map<String, String> props) {
+        String axis = props.getOrDefault("axis", "y");
+        List<Piece> out = new ArrayList<>(32);
+        for (int i = 0; i < 4; i++) {
+            PieceTransform t = cogTransform(i * 90, axis);
+            out.add(p(t, null, o(4, 4, 6), s(4, 4, 2), m(0, 0, 0), E, S, U).withNoNeighborCull());
+            out.add(p(t, null, o(4, 4, 8), s(4, 4, 2), m(0, 0, 14), E, N, U).withNoNeighborCull());
+            out.add(p(t, null, o(2, 2, 6.55), s(6, 6, 1.45), m(0, 0, 0), E, S, U).withNoNeighborCull());
+            out.add(p(t, null, o(2, 2, 8), s(6, 6, 1.45), m(0, 0, 14.55), E, N, U).withNoNeighborCull());
+            for (int j = 0; j < 2; j++) {
+                int gearRotation = j * 45;
+                double stretch = 1 + j * 0.02;
+                out.add(p(t, null, o(6.5, 0, 6.5), s(1.5, 16, 1.5), m(0, 0, 0), E, S)
+                        .withScale(8, 8, 8, 1, 18 / 16.0, stretch)
+                        .withRotate(8, 8, 8, 0, 0, gearRotation)
+                        .withNoNeighborCull());
+                out.add(p(t, null, o(6.5, 0, 8), s(1.5, 16, 1.5), m(0, 0, 14.5), E, N)
+                        .withScale(8, 8, 8, 1, 18 / 16.0, stretch)
+                        .withRotate(8, 8, 8, 0, 0, gearRotation)
+                        .withNoNeighborCull());
+            }
+        }
+        return out;
+    }
+
+    private static List<Piece> largeCogwheel(Map<String, String> props) {
+        String axis = props.getOrDefault("axis", "y");
+        List<Piece> out = new ArrayList<>(100);
+        for (int i = 0; i < 4; i++) {
+            PieceTransform t = cogTransform(i * 90, axis);
+            out.add(p(t, null, o(1, -1, 5.975), s(7, 2, 2.025), m(0, 0, 0), E, S, U).withNoNeighborCull());
+            out.add(p(t, null, o(8, -1, 5.975), s(7, 2, 2.025), m(9, 0, 0), W, S, U).withNoNeighborCull());
+            out.add(p(t, null, o(1, -1, 8), s(7, 2, 2.025), m(0, 0, 13.975), E, N, U).withNoNeighborCull());
+            out.add(p(t, null, o(8, -1, 8), s(7, 2, 2.025), m(9, 0, 13.975), W, N, U).withNoNeighborCull());
+            out.add(p(t, null, o(1, 1, 5.975), s(7, 7, 4.05), m(3, 3, 0), E, W, U, D).withNoNeighborCull());
+            out.add(p(t, null, o(-2, -2, 6.4), s(10, 10, 1.6), m(0, 0, 0), E, S, U).withNoNeighborCull());
+            out.add(p(t, null, o(-2, -2, 8), s(10, 10, 1.6), m(0, 0, 14.4), E, N, U).withNoNeighborCull());
+            out.add(p(t, null, o(-2, -2, 6.625), s(10, 10, 1.375), m(0, 0, 0), E, S, U)
+                    .withRotate(8, 8, 8, 0, 0, 45).withNoNeighborCull());
+            out.add(p(t, null, o(-2, -2, 8), s(10, 10, 1.375), m(0, 0, 14.625), E, N, U)
+                    .withRotate(8, 8, 8, 0, 0, 45).withNoNeighborCull());
+        }
+        for (int i = 0; i < 4; i++) {
+            PieceTransform t = cogTransform(i * 90, axis);
+            for (int j = 0; j < 4; j++) {
+                double gearRotation = j * 22.5;
+                double delta = -0.025 + j * 0.025;
+                out.add(p(t, null, o(6.5, -7, 6.6 + delta), s(1.5, 6, 1.5), m(0, 0, 0), E, S, U)
+                        .withRotate(8, 8, 8, 0, 0, gearRotation).withNoNeighborCull());
+                out.add(p(t, null, o(6.5, -7, 8 + delta), s(1.5, 6, 1.5), m(0, 0, 14.5), E, N, U)
+                        .withRotate(8, 8, 8, 0, 0, gearRotation).withNoNeighborCull());
+                out.add(p(t, null, o(8, -7, 6.6 + delta), s(1.5, 6, 1.5), m(14.5, 0, 0), W, S, U)
+                        .withRotate(8, 8, 8, 0, 0, gearRotation).withNoNeighborCull());
+                out.add(p(t, null, o(8, -7, 8 + delta), s(1.5, 6, 1.5), m(14.5, 0, 14.5), W, N, U)
+                        .withRotate(8, 8, 8, 0, 0, gearRotation).withNoNeighborCull());
+            }
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------
