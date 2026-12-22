@@ -20,6 +20,19 @@ public final class PieceTransform {
     public PieceTransform flipY(boolean flip) { if (flip) ops.add(new Op(OpType.FLIP_Y, 0)); return this; }
     public PieceTransform flipZ(boolean flip) { if (flip) ops.add(new Op(OpType.FLIP_Z, 0)); return this; }
 
+    /** The transform that undoes this one (geometrically, for {@link #applyPoint}). */
+    public PieceTransform inverse() {
+        PieceTransform inverse = new PieceTransform();
+        for (int i = ops.size() - 1; i >= 0; i--) {
+            Op op = ops.get(i);
+            switch (op.type()) {
+                case ROT_X, ROT_Y, ROT_Z -> inverse.ops.add(new Op(op.type(), norm(360 - op.angle())));
+                default -> inverse.ops.add(op);
+            }
+        }
+        return inverse;
+    }
+
     private static int norm(int angle) {
         return Math.floorMod(angle, 360) / 90 * 90; // multiples of 90 only
     }

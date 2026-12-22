@@ -2,8 +2,11 @@ package eu.cronmoth.createentityaddon.rendering.copycats.shape;
 
 import de.bluecolored.bluemap.core.util.Direction;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
+import java.util.function.DoubleBinaryOperator;
 
 public record Piece(
         double[] cropMin,
@@ -11,8 +14,32 @@ public record Piece(
         double[] move,
         Set<Direction> culledMaterialFaces,
         String partKey,
-        PieceTransform transform
+        PieceTransform transform,
+        List<Slope> slopes,
+        boolean noNeighborCull
 ) {
+
+    /**
+     * Port of Copycats+' {@code updateUV(slope(face, func))}: after cropping, the vertices are moved
+     * along the face's axis (in the piece's local frame) and the UVs follow the new positions.
+     *
+     * @param face the local face whose vertices keep height 1; the opposite face keeps height 0
+     * @param func (a, b) in px of the two other local axes (Y: x, z; X: y, z; Z: x, y) to the new
+     *             height in px, like the mod's {@code slope(face, func)} helper
+     */
+    public record Slope(Direction face, DoubleBinaryOperator func) {}
+
+    /** The same piece, with a slope applied after cropping. */
+    public Piece withSlope(Direction face, DoubleBinaryOperator func) {
+        List<Slope> all = new ArrayList<>(slopes);
+        all.add(new Slope(face, func));
+        return new Piece(cropMin, cropMax, move, culledMaterialFaces, partKey, transform, List.copyOf(all), noNeighborCull);
+    }
+
+    /** The same piece, with faces on the block boundary never culled by neighbours (the mod's {@code noCull()}). */
+    public Piece withNoNeighborCull() {
+        return new Piece(cropMin, cropMax, move, culledMaterialFaces, partKey, transform, slopes, true);
+    }
 
     /**
      * Builds the resolved piece from the local recipe values (pixels).
@@ -48,6 +75,6 @@ public record Piece(
         Set<Direction> culled = EnumSet.noneOf(Direction.class);
         for (Direction dir : cull) culled.add(transform.applyDirection(dir));
 
-        return new Piece(cropMin, cropMax, move, culled, partKey, transform);
+        return new Piece(cropMin, cropMax, move, culled, partKey, transform, List.of(), false);
     }
 }

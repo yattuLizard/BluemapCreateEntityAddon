@@ -68,7 +68,8 @@ public final class CopycatShapes {
             case "copycats:copycat_fence" -> fence(props);
             case "copycats:copycat_fence_gate" -> fenceGate(props);
             case "copycats:copycat_ladder" -> ladder(props);
-            case "copycats:copycat_stone_pressure_plate",
+            case "copycats:copycat_wooden_pressure_plate",
+                 "copycats:copycat_stone_pressure_plate",
                  "copycats:copycat_light_weighted_pressure_plate",
                  "copycats:copycat_heavy_weighted_pressure_plate" -> pressurePlate(props);
             case "copycats:copycat_wooden_button", "copycats:copycat_stone_button" -> button(props);
@@ -78,10 +79,459 @@ public final class CopycatShapes {
             case "copycats:copycat_board" -> board(props);
             case "copycats:copycat_byte" -> byteBlock(props);
             case "copycats:copycat_byte_panel" -> bytePanel(props);
+            case "copycats:copycat_wall" -> wall(props);
+            case "copycats:copycat_pane" -> pane(props);
+            case "copycats:copycat_shaft" -> shaft(props);
+            case "copycats:copycat_sliding_door" -> slidingDoor(props);
+            case "copycats:copycat_folding_door" -> foldingDoor(props);
+            case "copycats:copycat_fluid_pipe" -> fluidPipe(props);
+            case "copycats:copycat_glass_fluid_pipe" -> glassFluidPipe(props);
+            case "copycats:copycat_slope" -> slope(props);
+            case "copycats:copycat_slope_layer" -> slopeLayer(props);
+            case "copycats:copycat_vertical_slope" -> verticalSlope(props);
             case "create:copycat_step" -> createStep(props);
             case "create:copycat_panel" -> createPanel(props);
             default -> null;
         };
+    }
+
+    private static final List<String> HORIZONTAL = List.of("south", "west", "north", "east");
+    private static final Direction N = Direction.NORTH, E = Direction.EAST, S = Direction.SOUTH,
+            W = Direction.WEST, U = Direction.UP, D = Direction.DOWN;
+
+    private static String clockWise(String dir) {
+        return switch (dir) {
+            case "north" -> "east";
+            case "east" -> "south";
+            case "south" -> "west";
+            default -> "north";
+        };
+    }
+
+    private static String opposite(String dir) {
+        return switch (dir) {
+            case "north" -> "south";
+            case "south" -> "north";
+            case "east" -> "west";
+            case "west" -> "east";
+            case "up" -> "down";
+            default -> "up";
+        };
+    }
+
+    /** Cull faces: the given ones, plus each optional one whose flag is set ({@code flag, face, flag, face...}). */
+    private static Direction[] cull(Direction[] always, Object... optional) {
+        List<Direction> out = new ArrayList<>(List.of(always));
+        for (int i = 0; i + 1 < optional.length; i += 2) {
+            if ((Boolean) optional[i]) out.add((Direction) optional[i + 1]);
+        }
+        return out.toArray(new Direction[0]);
+    }
+
+    private static Direction[] d(Direction... faces) { return faces; }
+
+    private static PieceTransform rotY(String dir) {
+        return new PieceTransform().rotateY(yRot(dir));
+    }
+
+    // ------------------------------------------------------------------
+    // Wall (port of CopycatWallModelCore)
+    // ------------------------------------------------------------------
+
+    private static List<Piece> wall(Map<String, String> props) {
+        List<Piece> out = new ArrayList<>();
+        Map<String, String> sides = new java.util.HashMap<>();
+        for (String dir : HORIZONTAL) sides.put(dir, props.getOrDefault(dir, "none"));
+
+        if (bool(props, "up")) {
+            for (String dir : HORIZONTAL) {
+                out.add(p(rotY(dir), null, o(4, 0, 4), s(4, 16, 4), m(0, 0, 0), S, E));
+            }
+            for (String dir : HORIZONTAL) {
+                PieceTransform t = rotY(dir);
+                switch (sides.get(dir)) {
+                    case "low" -> {
+                        out.add(p(t, null, o(5, 0, 12), s(3, 7, 4), m(0, 0, 0), U, N, E));
+                        out.add(p(t, null, o(8, 0, 12), s(3, 7, 4), m(13, 0, 0), U, N, W));
+                        out.add(p(t, null, o(5, 7, 12), s(3, 7, 4), m(0, 9, 0), D, N, E));
+                        out.add(p(t, null, o(8, 7, 12), s(3, 7, 4), m(13, 9, 0), D, N, W));
+                    }
+                    case "tall" -> {
+                        out.add(p(t, null, o(5, 0, 12), s(3, 16, 4), m(0, 0, 0), N, E));
+                        out.add(p(t, null, o(8, 0, 12), s(3, 16, 4), m(13, 0, 0), N, W));
+                    }
+                    default -> { }
+                }
+            }
+            return out;
+        }
+
+        boolean tall = sides.containsValue("tall");
+
+        // a straight panel without a post
+        String north = sides.get("north"), south = sides.get("south"), east = sides.get("east"), west = sides.get("west");
+        if (south.equals(north) && east.equals(west)
+                && (north.equals("none") || east.equals("none"))
+                && (!north.equals("none") || !east.equals("none"))) {
+            PieceTransform t = new PieceTransform().rotateY(south.equals("none") ? 90 : 0);
+            if (!tall) {
+                out.add(p(t, null, o(5, 0, 0), s(3, 7, 16), m(0, 0, 0), U, E));
+                out.add(p(t, null, o(8, 0, 0), s(3, 7, 16), m(13, 0, 0), U, W));
+                out.add(p(t, null, o(5, 7, 0), s(3, 7, 16), m(0, 9, 0), D, E));
+                out.add(p(t, null, o(8, 7, 0), s(3, 7, 16), m(13, 9, 0), D, W));
+            } else {
+                out.add(p(t, null, o(5, 0, 0), s(3, 16, 16), m(0, 0, 0), E));
+                out.add(p(t, null, o(8, 0, 0), s(3, 16, 16), m(13, 0, 0), W));
+            }
+            return out;
+        }
+
+        String extendSide = null;
+        long sideCount = sides.values().stream().filter(v -> !v.equals("none")).count();
+        if (sideCount == 1) {
+            for (String dir : HORIZONTAL) if (!sides.get(dir).equals("none")) extendSide = dir;
+        } else {
+            for (String dir : HORIZONTAL) {
+                PieceTransform t = rotY(dir);
+                if (tall) {
+                    boolean cullCurrent = sides.get(opposite(dir)).equals("tall");
+                    boolean cullAdjacent = sides.get(clockWise(dir)).equals("tall");
+                    out.add(p(t, null, o(5, 0, 5), s(3, 16, 3), m(0, 0, 0),
+                            cull(d(S, E), cullCurrent, N, cullAdjacent, W)));
+                } else {
+                    boolean cullCurrent = !sides.get(opposite(dir)).equals("none");
+                    boolean cullAdjacent = !sides.get(clockWise(dir)).equals("none");
+                    out.add(p(t, null, o(5, 0, 5), s(3, 7, 3), m(0, 0, 0),
+                            cull(d(U, S, E), cullCurrent, N, cullAdjacent, W)));
+                    out.add(p(t, null, o(5, 7, 5), s(3, 7, 3), m(0, 9, 0),
+                            cull(d(D, S, E), cullCurrent, N, cullAdjacent, W)));
+                }
+            }
+        }
+
+        for (String dir : HORIZONTAL) {
+            boolean extend = dir.equals(extendSide);
+            boolean cullEnd = !extend;
+            PieceTransform t = rotY(dir);
+            int z = extend ? 5 : 11;
+            int len = extend ? 11 : 5;
+            switch (sides.get(dir)) {
+                case "low" -> {
+                    out.add(p(t, null, o(5, 0, z), s(3, 7, len), m(0, 0, 0), cull(d(U, E), cullEnd, N)));
+                    out.add(p(t, null, o(8, 0, z), s(3, 7, len), m(13, 0, 0), cull(d(U, W), cullEnd, N)));
+                    out.add(p(t, null, o(5, 7, z), s(3, 7, len), m(0, 9, 0), cull(d(D, E), cullEnd, N)));
+                    out.add(p(t, null, o(8, 7, z), s(3, 7, len), m(13, 9, 0), cull(d(D, W), cullEnd, N)));
+                }
+                case "tall" -> {
+                    out.add(p(t, null, o(5, 0, z), s(3, 16, len), m(0, 0, 0), cull(d(E), cullEnd, N)));
+                    out.add(p(t, null, o(8, 0, z), s(3, 16, len), m(13, 0, 0), cull(d(W), cullEnd, N)));
+                }
+                default -> { }
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------
+    // Pane (port of CopycatPaneModelCore)
+    // ------------------------------------------------------------------
+
+    private static List<Piece> pane(Map<String, String> props) {
+        List<Piece> out = new ArrayList<>();
+        List<String> present = new ArrayList<>();
+        for (String dir : HORIZONTAL) if (bool(props, dir)) present.add(dir);
+        PieceTransform id = new PieceTransform();
+
+        if (present.size() == 2 && present.contains("north") && present.contains("south")) {
+            out.add(p(id, null, o(7, 0, 0), s(1, 16, 16), m(0, 0, 0), E));
+            out.add(p(id, null, o(8, 0, 0), s(1, 16, 16), m(15, 0, 0), W));
+            return out;
+        }
+        if (present.size() == 2 && present.contains("east") && present.contains("west")) {
+            out.add(p(id, null, o(0, 0, 7), s(16, 16, 1), m(0, 0, 0), S));
+            out.add(p(id, null, o(0, 0, 8), s(16, 16, 1), m(0, 0, 15), N));
+            return out;
+        }
+        if (present.size() == 1) {
+            PieceTransform t = rotY(present.get(0));
+            out.add(p(t, null, o(7, 0, 7), s(1, 16, 9), m(0, 0, 7), E, N));
+            out.add(p(t, null, o(8, 0, 7), s(1, 16, 9), m(15, 0, 7), W, N));
+            out.add(p(t, null, o(7, 0, 7), s(1, 16, 9), m(7, 0, 7), U, D, E, W, S));
+            out.add(p(t, null, o(8, 0, 7), s(1, 16, 9), m(8, 0, 7), U, D, E, W, S));
+            return out;
+        }
+
+        for (String dir : HORIZONTAL) {
+            PieceTransform t = rotY(dir);
+            out.add(p(t, null, o(7, 0, 8), s(1, 16, 1), m(0, 0, 8),
+                    cull(d(S, N, E), present.contains(clockWise(dir)), W)));
+            if (!present.contains(dir)) {
+                out.add(p(t, null, o(7, 0, 8), s(1, 16, 1), m(7, 0, 15), N, E, W, U, D));
+            }
+        }
+        for (String dir : present) {
+            PieceTransform t = rotY(dir);
+            out.add(p(t, null, o(7, 0, 9), s(1, 16, 7), m(0, 0, 9), E, N));
+            out.add(p(t, null, o(8, 0, 9), s(1, 16, 7), m(15, 0, 9), W, N));
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------
+    // Shaft (port of CopycatShaftModelCore)
+    // ------------------------------------------------------------------
+
+    private static PieceTransform axisTransform(String axis) {
+        return new PieceTransform().rotateY("x".equals(axis) ? 90 : 0).rotateX("y".equals(axis) ? 90 : 0);
+    }
+
+    private static List<Piece> shaft(Map<String, String> props) {
+        PieceTransform t = axisTransform(props.getOrDefault("axis", "y"));
+        List<Piece> out = new ArrayList<>(4);
+        out.add(p(t, null, o(6, 6, 0), s(2, 2, 16), m(0, 0, 0), U, E).withNoNeighborCull());
+        out.add(p(t, null, o(8, 6, 0), s(2, 2, 16), m(14, 0, 0), U, W).withNoNeighborCull());
+        out.add(p(t, null, o(6, 8, 0), s(2, 2, 16), m(0, 14, 0), D, E).withNoNeighborCull());
+        out.add(p(t, null, o(8, 8, 0), s(2, 2, 16), m(14, 14, 0), D, W).withNoNeighborCull());
+        return out;
+    }
+
+    // ------------------------------------------------------------------
+    // Sliding / folding door (ports of CopycatSlidingDoorModelCore and
+    // CopycatFoldingDoorModelCore, static block model: not kinetic)
+    // ------------------------------------------------------------------
+
+    private static List<Piece> slidingDoor(Map<String, String> props) {
+        List<Piece> out = new ArrayList<>(4);
+        if (!bool(props, "visible")) return out; // open or moving: drawn by the block entity in game
+        PieceTransform t = rotY(props.getOrDefault("facing", "north"));
+        boolean lower = "lower".equals(props.getOrDefault("half", "lower"));
+        if (bool(props, "ct")) {
+            if (lower) {
+                out.add(p(t, null, o(0, 0, 0), s(16, 12, 2), m(0, 0, 0), S, U));
+                out.add(p(t, null, o(0, 12, 0), s(16, 4, 2), m(0, 4, 0), S, D));
+                out.add(p(t, null, o(0, 0, 2), s(16, 12, 1), m(0, 0, 15), N, U));
+                out.add(p(t, null, o(0, 12, 2), s(16, 4, 1), m(0, 4, 15), N, D));
+            } else {
+                out.add(p(t, null, o(0, 4, 0), s(16, 12, 2), m(0, 4, 0), S, D));
+                out.add(p(t, null, o(0, 0, 0), s(16, 4, 2), m(0, 8, 0), S, U));
+                out.add(p(t, null, o(0, 4, 2), s(16, 12, 1), m(0, 4, 15), N, D));
+                out.add(p(t, null, o(0, 0, 2), s(16, 4, 1), m(0, 8, 15), N, U));
+            }
+        } else {
+            out.add(p(t, null, o(0, 0, 0), s(16, 16, 2), m(0, 0, 0), S));
+            out.add(p(t, null, o(0, 0, 2), s(16, 16, 1), m(0, 0, 15), N));
+        }
+        return out;
+    }
+
+    private static List<Piece> foldingDoor(Map<String, String> props) {
+        List<Piece> out = new ArrayList<>(16);
+        if (!bool(props, "visible")) return out;
+        PieceTransform t = rotY(props.getOrDefault("facing", "north"));
+        boolean lower = "lower".equals(props.getOrDefault("half", "lower"));
+        boolean ct = bool(props, "ct");
+        for (int offset : new int[]{0, 8}) {
+            if (ct) {
+                if (lower) {
+                    out.add(p(t, null, o(offset, 0, 0), s(4, 12, 2), m(0, 0, 0), S, U, E));
+                    out.add(p(t, null, o(offset + 4, 0, 0), s(4, 12, 2), m(12, 0, 0), S, U, W));
+                    out.add(p(t, null, o(offset, 12, 0), s(4, 4, 2), m(0, 4, 0), S, D, E));
+                    out.add(p(t, null, o(offset + 4, 12, 0), s(4, 4, 2), m(12, 4, 0), S, D, W));
+                    out.add(p(t, null, o(offset, 0, 2), s(4, 12, 1), m(0, 0, 15), N, U, E));
+                    out.add(p(t, null, o(offset + 4, 0, 2), s(4, 12, 1), m(12, 0, 15), N, U, W));
+                    out.add(p(t, null, o(offset, 12, 2), s(4, 4, 1), m(0, 4, 15), N, D, E));
+                    out.add(p(t, null, o(offset + 4, 12, 2), s(4, 4, 1), m(12, 4, 15), N, D, W));
+                } else {
+                    out.add(p(t, null, o(offset, 4, 0), s(4, 12, 2), m(0, 4, 0), S, D, E));
+                    out.add(p(t, null, o(offset + 4, 4, 0), s(4, 12, 2), m(12, 4, 0), S, D, W));
+                    out.add(p(t, null, o(offset, 0, 0), s(4, 4, 2), m(0, 8, 0), S, U, E));
+                    out.add(p(t, null, o(offset + 4, 0, 0), s(4, 4, 2), m(12, 8, 0), S, U, W));
+                    out.add(p(t, null, o(offset, 4, 2), s(4, 12, 1), m(0, 4, 15), N, D, E));
+                    out.add(p(t, null, o(offset + 4, 4, 2), s(4, 12, 1), m(12, 4, 15), N, D, W));
+                    out.add(p(t, null, o(offset, 0, 2), s(4, 4, 1), m(0, 8, 15), N, U, E));
+                    out.add(p(t, null, o(offset + 4, 0, 2), s(4, 4, 1), m(12, 8, 15), N, U, W));
+                }
+            } else {
+                out.add(p(t, null, o(offset, 0, 0), s(4, 16, 2), m(0, 0, 0), S, E));
+                out.add(p(t, null, o(offset + 4, 0, 0), s(4, 16, 2), m(12, 0, 0), S, W));
+                out.add(p(t, null, o(offset, 0, 2), s(4, 16, 1), m(0, 0, 15), N, E));
+                out.add(p(t, null, o(offset + 4, 0, 2), s(4, 16, 1), m(12, 0, 15), N, W));
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------
+    // Fluid pipes (ports of CopycatFluidPipeModelCore and CopycatStraightPipeModelCore,
+    // enhanced models; rims, drains and casings that depend on neighbours are not drawn)
+    // ------------------------------------------------------------------
+
+    private static final List<String> ALL_DIRECTIONS = List.of("down", "up", "north", "south", "west", "east");
+
+    private static String axisOfDir(String dir) {
+        return switch (dir) {
+            case "east", "west" -> "x";
+            case "up", "down" -> "y";
+            default -> "z";
+        };
+    }
+
+    private static boolean positiveDir(String dir) {
+        return dir.equals("east") || dir.equals("up") || dir.equals("south");
+    }
+
+    private static int pipeXRot(String dir) {
+        return switch (dir) {
+            case "down" -> 90;
+            case "south" -> 180;
+            case "up" -> 270;
+            default -> 0;
+        };
+    }
+
+    private static int pipeZRot(String dir) {
+        return switch (dir) {
+            case "up" -> 90;
+            case "east" -> 180;
+            case "down" -> 270;
+            default -> 0;
+        };
+    }
+
+    private static List<Piece> fluidPipe(Map<String, String> props) {
+        List<Piece> out = new ArrayList<>();
+        List<String> dirs = new ArrayList<>();
+        for (String dir : ALL_DIRECTIONS) if (bool(props, dir)) dirs.add(dir);
+
+        if (dirs.size() == 2) {
+            if (axisOfDir(dirs.get(0)).equals(axisOfDir(dirs.get(1)))) {
+                String axis = axisOfDir(dirs.get(0));
+                pipeStraightCore(out, axisTransform(axis));
+            } else {
+                String base = null;
+                if (axisOfDir(dirs.get(0)).equals("x")) base = dirs.remove(0);
+                else if (axisOfDir(dirs.get(1)).equals("x")) base = dirs.remove(1);
+                if (base != null) {
+                    pipeBend(out, new PieceTransform().flipX(positiveDir(base)).rotateX(pipeXRot(dirs.get(0))));
+                } else {
+                    if (axisOfDir(dirs.get(0)).equals("z")) base = dirs.remove(0);
+                    else if (axisOfDir(dirs.get(1)).equals("z")) base = dirs.remove(1);
+                    if (base != null) {
+                        pipeBend(out, new PieceTransform().flipZ(positiveDir(base)).rotateZ(pipeZRot(dirs.get(0))));
+                    }
+                }
+            }
+        } else if (dirs.size() == 3) {
+            boolean flipX = false, flipY = false, flipZ = false;
+            for (String dir : dirs) {
+                switch (axisOfDir(dir)) {
+                    case "x" -> flipX = !positiveDir(dir);
+                    case "y" -> flipY = !positiveDir(dir);
+                    default -> flipZ = !positiveDir(dir);
+                }
+            }
+            pipeCorner(out, flipX, flipY, flipZ);
+        }
+        return out;
+    }
+
+    private static void pipeStraightCore(List<Piece> out, PieceTransform t) {
+        out.add(p(t, null, o(4, 4, 4), s(4, 4, 8), m(0, 0, 4), E, U, N, S));
+        out.add(p(t, null, o(8, 4, 4), s(4, 4, 8), m(12, 0, 4), W, U, N, S));
+        out.add(p(t, null, o(4, 8, 4), s(4, 4, 8), m(0, 12, 4), E, D, N, S));
+        out.add(p(t, null, o(8, 8, 4), s(4, 4, 8), m(12, 12, 4), W, D, N, S));
+    }
+
+    private static void pipeBend(List<Piece> out, PieceTransform t) {
+        out.add(p(t, null, o(8, 4, 4), s(4, 4, 8), m(12, 0, 8), W, U, N));
+        out.add(p(t, null, o(8, 8, 4), s(4, 4, 8), m(12, 12, 8), W, D, N));
+        out.add(p(t, null, o(4, 4, 8), s(4, 4, 4), m(8, 0, 12), E, W, U, N));
+        out.add(p(t, null, o(4, 8, 8), s(4, 4, 4), m(8, 12, 12), E, W, D, N));
+        out.add(p(t, null, o(7, 4, 4), s(1, 8, 4), m(3, 0, 8), E, W, N, S));
+        out.add(p(t, null, o(5, 4, 4), s(2, 8, 2), m(1, 0, 8), E, W, N, S));
+        out.add(p(t, null, o(4, 4, 6), s(3, 8, 2), m(8, 0, 2), E, W, N, S));
+        out.add(p(t, null, o(4, 4, 4), s(1, 8, 2), m(8, 0, 0), E, W, N, S));
+    }
+
+    private static void pipeCorner(List<Piece> out, boolean flipX, boolean flipY, boolean flipZ) {
+        PieceTransform t = new PieceTransform().flipX(flipX).flipY(flipY).flipZ(flipZ);
+        out.add(p(t, null, o(4, 4, 4), s(4, 8, 4), m(0, 0, 0), E, U, S));
+        out.add(p(t, null, o(4, 4, 8), s(4, 4, 4), m(0, 0, 4), E, U, N, S));
+        out.add(p(t, null, o(8, 4, 4), s(4, 4, 4), m(4, 0, 0), E, W, U, S));
+        pipeCornerPart(out, new PieceTransform().flipX(flipX).flipY(flipY).flipZ(flipZ));
+        pipeCornerPart(out, new PieceTransform().rotateY(-90).flipZ(true).flipX(flipX).flipY(flipY).flipZ(flipZ));
+        pipeCornerPart(out, new PieceTransform().rotateX(90).flipZ(true).flipX(flipX).flipY(flipY).flipZ(flipZ));
+    }
+
+    private static void pipeCornerPart(List<Piece> out, PieceTransform t) {
+        out.add(p(t, null, o(8, 8, 4), s(4, 1, 4), m(4, 12, 0), E, W, U, D, S));
+        out.add(p(t, null, o(10, 9, 4), s(2, 2, 4), m(6, 13, 0), E, W, U, D, S));
+        out.add(p(t, null, o(8, 9, 4), s(2, 3, 4), m(12, 5, 0), E, W, U, D, S));
+        out.add(p(t, null, o(10, 11, 4), s(2, 1, 4), m(14, 7, 0), E, W, U, D, S));
+    }
+
+    private static List<Piece> glassFluidPipe(Map<String, String> props) {
+        String axis = props.getOrDefault("axis", "y");
+        int yRot = "x".equals(axis) ? 90 : 0;
+        int xRot = "y".equals(axis) ? 90 : 0;
+        List<Piece> out = new ArrayList<>(20);
+        for (int zRot : new int[]{0, 90, 180, 270}) {
+            pipeWindowCore(out, new PieceTransform().rotateZ(zRot).rotateY(yRot).rotateX(xRot));
+        }
+        return out;
+    }
+
+    private static void pipeWindowCore(List<Piece> out, PieceTransform t) {
+        final double eps = 0.02;
+        out.add(p(t, null, o(4 + eps, 4 + eps, 0), s(2, 2, 16), m(0, 0, 0), E, U, N, S));
+        out.add(p(t, null, o(5, 4, 0), s(1, 1, 16), m(0, 0, 0), E, W, D, N, S));
+        out.add(p(t, null, o(4, 5, 0), s(1, 1, 16), m(0, 0, 0), W, U, D, N, S));
+        out.add(p(t, null, o(4 + eps, 6 + eps, 0), s(1, 4 - 2 * eps, 3), m(0, 6, 0), U, D, N));
+        out.add(p(t, null, o(4 + eps, 6 + eps, 13), s(1, 4 - 2 * eps, 3), m(0, 6, 13), U, D, S));
+    }
+
+    // ------------------------------------------------------------------
+    // Slopes (ports of CopycatSlopeModelCore, CopycatSlopeLayerModelCore and
+    // CopycatVerticalSlopeModelCore, the plain (not "enhanced") models)
+    // ------------------------------------------------------------------
+
+    private static double map(double fromStart, double fromEnd, double toStart, double toEnd, double value) {
+        return toStart + (value - fromStart) / (fromEnd - fromStart) * (toEnd - toStart);
+    }
+
+    private static void assembleSlope(List<Piece> out, PieceTransform t, double minHeight, double maxHeight) {
+        if (minHeight == 0) {
+            out.add(p(t, null, o(0, 0, 0), s(16, 16, 16), m(0, 0, 0), N)
+                    .withSlope(U, (a, b) -> map(0, 16, 0, maxHeight, b)));
+        } else {
+            out.add(p(t, null, o(0, 0, 0), s(16, 16, 16), m(0, 0, 0))
+                    .withSlope(U, (a, b) -> map(0, 16, minHeight, maxHeight, b)));
+        }
+    }
+
+    private static List<Piece> slope(Map<String, String> props) {
+        boolean top = "top".equals(props.getOrDefault("half", "bottom"));
+        PieceTransform t = new PieceTransform().flipY(top).rotateY(yRot(props.getOrDefault("facing", "north")));
+        List<Piece> out = new ArrayList<>(1);
+        assembleSlope(out, t, 0, 16);
+        return out;
+    }
+
+    private static List<Piece> slopeLayer(Map<String, String> props) {
+        int layers = int_(props, "layers", 1);
+        boolean top = "top".equals(props.getOrDefault("half", "bottom"));
+        PieceTransform t = new PieceTransform().rotateY(yRot(props.getOrDefault("facing", "north"))).flipY(top);
+        List<Piece> out = new ArrayList<>(1);
+        if (layers <= 4) assembleSlope(out, t, 0, layers * 4);
+        else assembleSlope(out, t, (layers - 4) * 4, 16);
+        return out;
+    }
+
+    private static List<Piece> verticalSlope(Map<String, String> props) {
+        PieceTransform t = new PieceTransform().rotateZ(-90).rotateY(yRot(props.getOrDefault("facing", "north")));
+        List<Piece> out = new ArrayList<>(1);
+        assembleSlope(out, t, 0, 16);
+        return out;
     }
 
     // ------------------------------------------------------------------

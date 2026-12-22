@@ -31,6 +31,7 @@ import eu.cronmoth.createentityaddon.rendering.contraptions.entitymodel.Material
 import eu.cronmoth.createentityaddon.rendering.copycats.entitymodel.CopycatBlockEntity;
 import eu.cronmoth.createentityaddon.rendering.copycats.shape.CopycatShapes;
 import eu.cronmoth.createentityaddon.rendering.copycats.shape.Piece;
+import eu.cronmoth.createentityaddon.rendering.copycats.shape.PieceTransform;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,8 @@ public class CopycatRenderer implements BlockRenderer {
     );
 
     private static final float EPS = 1e-4f;
+    // Copycats+ QuadSlope keeps at least this much height (block units)
+    private static final double SLOPE_EPSILON = 0.02 / 16;
 
     private final ResourcePack resourcePack;
     private final TextureGallery textureGallery;
@@ -253,7 +256,9 @@ public class CopycatRenderer implements BlockRenderer {
             }
             if (collapsed) continue;
 
-            emitQuad(face, model, materialDir, finalPos, quadUvs, planeAxis);
+            if (!piece.slopes().isEmpty()) applySlopes(piece, finalPos, quadUvs, grad);
+
+            emitQuad(piece, face, model, materialDir, finalPos, quadUvs, planeAxis);
         }
     }
 
@@ -292,7 +297,37 @@ public class CopycatRenderer implements BlockRenderer {
         };
     }
 
-    private void emitQuad(Face face, Model model, Direction materialDir,
+    /**
+     * Port of Copycats+' {@code updateUV(slope(...))}: moves each vertex along the slope face's axis in
+     * the piece's local frame, and moves its UV by the same amount, so the texture stays put in the
+     * world instead of being squeezed.
+     */
+    private static void applySlopes(Piece piece, double[][] pos, float[][] quadUvs, double[][] grad) {
+        PieceTransform toLocal = piece.transform().inverse();
+        for (int i = 0; i < 4; i++) {
+            double[] local = toLocal.applyPoint(pos[i][0] / 16, pos[i][1] / 16, pos[i][2] / 16);
+            for (Piece.Slope slope : piece.slopes()) {
+                int axis = axisOf(slope.face());
+                int aAxis = axis == 0 ? 1 : 0;
+                int bAxis = axis == 2 ? 1 : 2;
+                double height = slope.func().applyAsDouble(local[aAxis] * 16, local[bAxis] * 16) / 16;
+                // like the mod: keep a sliver of height so the UVs do not lose precision
+                if (Math.abs(height) < SLOPE_EPSILON) height = SLOPE_EPSILON;
+                boolean positive = slope.face() == Direction.UP || slope.face() == Direction.EAST
+                        || slope.face() == Direction.SOUTH;
+                local[axis] = positive ? local[axis] * height : 1 - height * (1 - local[axis]);
+            }
+            double[] moved = piece.transform().applyPoint(local[0], local[1], local[2]);
+            for (int a = 0; a < 3; a++) {
+                double delta = moved[a] * 16 - pos[i][a];
+                quadUvs[i][0] += (float) (grad[a][0] * delta);
+                quadUvs[i][1] += (float) (grad[a][1] * delta);
+                pos[i][a] = moved[a] * 16;
+            }
+        }
+    }
+
+    private void emitQuad(Piece piece, Face face, Model model, Direction materialDir,
                           double[][] pos, float[][] quadUvs, int planeAxis) {
 
         if (renderSettings.isRenderTopOnly() && materialDir != Direction.UP) return;
@@ -310,9 +345,13 @@ public class CopycatRenderer implements BlockRenderer {
             return;
         }
 
-        double finalPlane = pos[0][planeAxis] / 16;
         boolean positiveFinal = materialDir == Direction.UP || materialDir == Direction.EAST || materialDir == Direction.SOUTH;
-        boolean atBoundary = positiveFinal ? finalPlane > 1 - EPS : finalPlane < EPS;
+        // every vertex has to lie on the block boundary: a sloped face only touches it at one edge
+        boolean atBoundary = !piece.noNeighborCull();
+        for (double[] p : pos) {
+            double plane = p[planeAxis] / 16;
+            if (positiveFinal ? plane <= 1 - EPS : plane >= EPS) atBoundary = false;
+        }
         if (atBoundary) {
             BlockProperties p = facedNeighbor.getProperties();
             if (p.isCulling()) return;
