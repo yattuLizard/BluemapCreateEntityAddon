@@ -44,8 +44,6 @@ public class CopycatRenderer implements BlockRenderer {
     );
 
     private static final float EPS = 1e-4f;
-    // Copycats+ QuadSlope keeps at least this much height (block units)
-    private static final double SLOPE_EPSILON = 0.02 / 16;
 
     private final ResourcePack resourcePack;
     private final TextureGallery textureGallery;
@@ -256,7 +254,7 @@ public class CopycatRenderer implements BlockRenderer {
             }
             if (collapsed) continue;
 
-            if (!piece.slopes().isEmpty()) applySlopes(piece, finalPos, quadUvs, grad);
+            if (!piece.quadOps().isEmpty()) applyQuadOps(piece, finalPos, quadUvs);
 
             emitQuad(piece, face, model, materialDir, finalPos, quadUvs, planeAxis);
         }
@@ -298,33 +296,57 @@ public class CopycatRenderer implements BlockRenderer {
     }
 
     /**
-     * Port of Copycats+' {@code updateUV(slope(...))}: moves each vertex along the slope face's axis in
-     * the piece's local frame, and moves its UV by the same amount, so the texture stays put in the
-     * world instead of being squeezed.
+     * Runs the piece's quad transforms (ports of Copycats+' QuadSlope, QuadScale, QuadTranslate and
+     * QuadRotate) on the cropped quad, in the piece's local frame. Before a transform that updates
+     * the UVs (the mod's {@code updateUV(...)}), the UV gradient is measured on the quad as it is at
+     * that point, and each UV then moves with its vertex, so the texture stays put instead of being
+     * squeezed.
      */
-    private static void applySlopes(Piece piece, double[][] pos, float[][] quadUvs, double[][] grad) {
+    private static void applyQuadOps(Piece piece, double[][] pos, float[][] quadUvs) {
         PieceTransform toLocal = piece.transform().inverse();
+        double[][] local = new double[4][];
         for (int i = 0; i < 4; i++) {
-            double[] local = toLocal.applyPoint(pos[i][0] / 16, pos[i][1] / 16, pos[i][2] / 16);
-            for (Piece.Slope slope : piece.slopes()) {
-                int axis = axisOf(slope.face());
-                int aAxis = axis == 0 ? 1 : 0;
-                int bAxis = axis == 2 ? 1 : 2;
-                double height = slope.func().applyAsDouble(local[aAxis] * 16, local[bAxis] * 16) / 16;
-                // like the mod: keep a sliver of height so the UVs do not lose precision
-                if (Math.abs(height) < SLOPE_EPSILON) height = SLOPE_EPSILON;
-                boolean positive = slope.face() == Direction.UP || slope.face() == Direction.EAST
-                        || slope.face() == Direction.SOUTH;
-                local[axis] = positive ? local[axis] * height : 1 - height * (1 - local[axis]);
-            }
-            double[] moved = piece.transform().applyPoint(local[0], local[1], local[2]);
-            for (int a = 0; a < 3; a++) {
-                double delta = moved[a] * 16 - pos[i][a];
-                quadUvs[i][0] += (float) (grad[a][0] * delta);
-                quadUvs[i][1] += (float) (grad[a][1] * delta);
-                pos[i][a] = moved[a] * 16;
+            local[i] = toLocal.applyPoint(pos[i][0] / 16, pos[i][1] / 16, pos[i][2] / 16);
+        }
+        for (Piece.QuadOp op : piece.quadOps()) {
+            double[][] grad = op.updatesUV() ? uvGradient(local, quadUvs) : null;
+            for (int i = 0; i < 4; i++) {
+                double[] before = local[i].clone();
+                op.apply(local[i]);
+                if (grad == null) continue;
+                for (int a = 0; a < 3; a++) {
+                    double delta = local[i][a] - before[a];
+                    quadUvs[i][0] += (float) (grad[a][0] * delta);
+                    quadUvs[i][1] += (float) (grad[a][1] * delta);
+                }
             }
         }
+        for (int i = 0; i < 4; i++) {
+            double[] moved = piece.transform().applyPoint(local[i][0], local[i][1], local[i][2]);
+            for (int a = 0; a < 3; a++) pos[i][a] = moved[a] * 16;
+        }
+    }
+
+    /** UV change per block unit along each axis, from the quad edges that run along a single axis. */
+    private static double[][] uvGradient(double[][] pos, float[][] uvs) {
+        double[][] grad = new double[3][2];
+        int[][] edges = {{0, 1}, {1, 2}, {2, 3}, {3, 0}};
+        for (int[] e : edges) {
+            double[] p0 = pos[e[0]];
+            double[] p1 = pos[e[1]];
+            int diffAxis = -1;
+            for (int a = 0; a < 3; a++) {
+                if (Math.abs(p1[a] - p0[a]) > EPS / 16) {
+                    if (diffAxis >= 0) { diffAxis = -1; break; }
+                    diffAxis = a;
+                }
+            }
+            if (diffAxis < 0) continue;
+            double len = p1[diffAxis] - p0[diffAxis];
+            grad[diffAxis][0] = (uvs[e[1]][0] - uvs[e[0]][0]) / len;
+            grad[diffAxis][1] = (uvs[e[1]][1] - uvs[e[0]][1]) / len;
+        }
+        return grad;
     }
 
     private void emitQuad(Piece piece, Face face, Model model, Direction materialDir,

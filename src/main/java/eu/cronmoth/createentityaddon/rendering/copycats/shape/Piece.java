@@ -15,30 +15,122 @@ public record Piece(
         Set<Direction> culledMaterialFaces,
         String partKey,
         PieceTransform transform,
-        List<Slope> slopes,
+        List<QuadOp> quadOps,
         boolean noNeighborCull
 ) {
 
     /**
-     * Port of Copycats+' {@code updateUV(slope(face, func))}: after cropping, the vertices are moved
-     * along the face's axis (in the piece's local frame) and the UVs follow the new positions.
+     * A port of one of Copycats+' quad transforms, applied to the cropped quads in the piece's
+     * local frame (block units), in order. Only {@link Slope} updates the UVs (the mod wraps its
+     * slopes in {@code updateUV(...)}); the others move the vertices and keep the UVs.
+     */
+    public sealed interface QuadOp permits Slope, Scale, Translate, Rotate {
+        void apply(double[] v);
+
+        default boolean updatesUV() { return false; }
+    }
+
+    /**
+     * {@code updateUV(slope(face, func))}: moves each vertex along the face's axis.
      *
      * @param face the local face whose vertices keep height 1; the opposite face keeps height 0
      * @param func (a, b) in px of the two other local axes (Y: x, z; X: y, z; Z: x, y) to the new
      *             height in px, like the mod's {@code slope(face, func)} helper
      */
-    public record Slope(Direction face, DoubleBinaryOperator func) {}
+    public record Slope(Direction face, DoubleBinaryOperator func) implements QuadOp {
+        // like the mod: keep a sliver of height so the UVs do not lose precision
+        private static final double EPSILON = 0.02 / 16;
 
-    /** The same piece, with a slope applied after cropping. */
-    public Piece withSlope(Direction face, DoubleBinaryOperator func) {
-        List<Slope> all = new ArrayList<>(slopes);
-        all.add(new Slope(face, func));
+        @Override
+        public void apply(double[] v) {
+            int axis = switch (face) { case EAST, WEST -> 0; case UP, DOWN -> 1; default -> 2; };
+            int aAxis = axis == 0 ? 1 : 0;
+            int bAxis = axis == 2 ? 1 : 2;
+            double height = func.applyAsDouble(v[aAxis] * 16, v[bAxis] * 16) / 16;
+            if (Math.abs(height) < EPSILON) height = EPSILON;
+            boolean positive = face == Direction.UP || face == Direction.EAST || face == Direction.SOUTH;
+            v[axis] = positive ? v[axis] * height : 1 - height * (1 - v[axis]);
+        }
+
+        @Override
+        public boolean updatesUV() { return true; }
+    }
+
+    /** {@code scale(pivot, scale)}, pivot in block units. */
+    public record Scale(double px, double py, double pz, double sx, double sy, double sz) implements QuadOp {
+        @Override
+        public void apply(double[] v) {
+            v[0] = (v[0] - px) * sx + px;
+            v[1] = (v[1] - py) * sy + py;
+            v[2] = (v[2] - pz) * sz + pz;
+        }
+    }
+
+    /** {@code translate(x, y, z)}, in block units. */
+    public record Translate(double x, double y, double z) implements QuadOp {
+        @Override
+        public void apply(double[] v) {
+            v[0] += x;
+            v[1] += y;
+            v[2] += z;
+        }
+    }
+
+    /** {@code rotate(pivot, angle)}: degrees around X, then Y, then Z (MutableVec3.rotate), pivot in block units. */
+    public record Rotate(double px, double py, double pz, double ax, double ay, double az) implements QuadOp {
+        @Override
+        public void apply(double[] v) {
+            double x = v[0] - px, y = v[1] - py, z = v[2] - pz;
+            if (ax != 0) {
+                double sin = Math.sin(Math.toRadians(ax)), cos = Math.cos(Math.toRadians(ax));
+                double ny = y * cos - z * sin, nz = z * cos + y * sin;
+                y = ny; z = nz;
+            }
+            if (ay != 0) {
+                double sin = Math.sin(Math.toRadians(ay)), cos = Math.cos(Math.toRadians(ay));
+                double nx = x * cos + z * sin, nz = z * cos - x * sin;
+                x = nx; z = nz;
+            }
+            if (az != 0) {
+                double sin = Math.sin(Math.toRadians(az)), cos = Math.cos(Math.toRadians(az));
+                double nx = x * cos - y * sin, ny = y * cos + x * sin;
+                x = nx; y = ny;
+            }
+            v[0] = x + px;
+            v[1] = y + py;
+            v[2] = z + pz;
+        }
+    }
+
+    private Piece with(QuadOp op) {
+        List<QuadOp> all = new ArrayList<>(quadOps);
+        all.add(op);
         return new Piece(cropMin, cropMax, move, culledMaterialFaces, partKey, transform, List.copyOf(all), noNeighborCull);
+    }
+
+    /** {@code updateUV(slope(face, func))}, see {@link Slope}. */
+    public Piece withSlope(Direction face, DoubleBinaryOperator func) {
+        return with(new Slope(face, func));
+    }
+
+    /** {@code scale(pivot(px...), scale(s...))}, pivot in px. */
+    public Piece withScale(double px, double py, double pz, double sx, double sy, double sz) {
+        return with(new Scale(px / 16, py / 16, pz / 16, sx, sy, sz));
+    }
+
+    /** {@code translate(x, y, z)}, in px. */
+    public Piece withTranslate(double x, double y, double z) {
+        return with(new Translate(x / 16, y / 16, z / 16));
+    }
+
+    /** {@code rotate(pivot(px...), angle(a...))}, pivot in px, angles in degrees. */
+    public Piece withRotate(double px, double py, double pz, double ax, double ay, double az) {
+        return with(new Rotate(px / 16, py / 16, pz / 16, ax, ay, az));
     }
 
     /** The same piece, with faces on the block boundary never culled by neighbours (the mod's {@code noCull()}). */
     public Piece withNoNeighborCull() {
-        return new Piece(cropMin, cropMax, move, culledMaterialFaces, partKey, transform, slopes, true);
+        return new Piece(cropMin, cropMax, move, culledMaterialFaces, partKey, transform, quadOps, true);
     }
 
     /**

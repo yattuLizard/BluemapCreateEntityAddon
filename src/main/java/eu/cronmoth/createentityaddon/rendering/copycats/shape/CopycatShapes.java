@@ -492,21 +492,141 @@ public final class CopycatShapes {
 
     // ------------------------------------------------------------------
     // Slopes (ports of CopycatSlopeModelCore, CopycatSlopeLayerModelCore and
-    // CopycatVerticalSlopeModelCore, the plain (not "enhanced") models)
+    // CopycatVerticalSlopeModelCore, enhanced models)
     // ------------------------------------------------------------------
 
     private static double map(double fromStart, double fromEnd, double toStart, double toEnd, double value) {
         return toStart + (value - fromStart) / (fromEnd - fromStart) * (toEnd - toStart);
     }
 
+    // Copycats+ draws the "enhanced" slopes by default (client config useEnhancedModels): the edges
+    // get a margin of unsloped texture, and the underside is drawn as tilted strips.
     private static void assembleSlope(List<Piece> out, PieceTransform t, double minHeight, double maxHeight) {
         if (minHeight == 0) {
-            out.add(p(t, null, o(0, 0, 0), s(16, 16, 16), m(0, 0, 0), N)
-                    .withSlope(U, (a, b) -> map(0, 16, 0, maxHeight, b)));
+            triangularSlope(out, t, maxHeight, marginForHeight(maxHeight));
         } else {
-            out.add(p(t, null, o(0, 0, 0), s(16, 16, 16), m(0, 0, 0))
-                    .withSlope(U, (a, b) -> map(0, 16, minHeight, maxHeight, b)));
+            trapezoidSlope(out, t, minHeight, maxHeight, Math.min(2, marginForHeight(maxHeight)));
         }
+    }
+
+    private static double marginForHeight(double maxHeight) {
+        if (maxHeight <= 2.5) return 0.5;
+        if (maxHeight <= 4.5) return 1;
+        if (maxHeight <= 8.5) return 2;
+        return 3;
+    }
+
+    private static void triangularSlope(List<Piece> out, PieceTransform t, double maxHeight, double margin) {
+        final double angleBottom = Math.toDegrees(Math.atan2(maxHeight, 16));
+        final double marginAdjBottom = margin / Math.tan(Math.toRadians(angleBottom) / 2);
+        final double angleTop = Math.toDegrees(Math.atan2(16, maxHeight));
+        final double marginAdjTop = margin / Math.tan(Math.toRadians(angleTop) / 2);
+
+        final double halfLength = Math.sqrt(maxHeight * maxHeight + 16 * 16) / 2;
+
+        final double midLengthBottom = halfLength - marginAdjBottom;
+        final double marginAdjExcessBottom = marginAdjBottom - Math.floor(marginAdjBottom);
+        final double midLengthTop = halfLength - marginAdjTop;
+        final double marginAdjExcessTop = marginAdjTop - Math.floor(marginAdjTop);
+
+        final double alignedLengthBottom = Math.abs(Math.floor(midLengthBottom + marginAdjExcessBottom) - marginAdjExcessBottom);
+        final double alignedLengthTop = Math.floor(midLengthTop + marginAdjExcessTop) - marginAdjExcessTop;
+
+        out.add(p(t, null, o(0, 0, 0), s(16, 16, marginAdjBottom), m(0, 0, 0), U, N, S)
+                .withSlope(U, (a, b) -> map(0, marginAdjBottom, 0, margin, b)));
+        out.add(p(t, null, o(0, 0, marginAdjBottom), s(16, 16, 16 - margin - marginAdjBottom), m(0, 0, marginAdjBottom), U, N, S)
+                .withSlope(U, (a, b) -> map(marginAdjBottom, 16 - margin, margin, maxHeight - marginAdjTop, b)));
+        if (maxHeight == 16) {
+            out.add(p(t, null, o(0, 0, 16 - margin), s(16, 16, margin), m(0, 0, 16 - margin), U, N)
+                    .withSlope(U, (a, b) -> map(16 - margin, 16, maxHeight - marginAdjTop, maxHeight, b)));
+        } else {
+            out.add(p(t, null, o(0, 0, 16 - margin), s(16, maxHeight / 2, margin), m(0, 0, 16 - margin), U, N));
+            out.add(p(t, null, o(0, 16 - maxHeight / 2, 16 - margin), s(16, maxHeight / 2, margin),
+                    m(0, 16 - maxHeight / 2, 16 - margin), U, D, N)
+                    .withScale(16, 16, 16, 1, 32 / maxHeight, 1)
+                    .withSlope(U, (a, b) -> map(16 - margin, 16, 16 - marginAdjTop / maxHeight * 32, 16, b))
+                    .withScale(16, 16, 16, 1, maxHeight / 32, 1)
+                    .withTranslate(0, -16 + maxHeight, 0));
+        }
+        out.add(p(t, null, o(0, 0, 0), s(16, 16, marginAdjBottom), m(0, 0, 0), D, N, S)
+                .withSlope(D, (a, b) -> map(0, marginAdjBottom, 0, margin, b))
+                .withTranslate(0, -16, 0)
+                .withRotate(0, 0, 0, -angleBottom, 0, 0));
+        out.add(p(t, null, o(0, maxHeight - margin, 16 - alignedLengthBottom), s(16, margin, alignedLengthBottom),
+                m(0, 16 - margin, marginAdjBottom), D, N, S)
+                .withScale(16, maxHeight, 16, 1, 1, midLengthBottom / alignedLengthBottom)
+                .withTranslate(0, 0, -halfLength)
+                .withRotate(16, maxHeight, 16, -angleBottom, 0, 0));
+        out.add(p(t, null, o(0, maxHeight - margin, 16 - alignedLengthTop), s(16, margin, alignedLengthTop),
+                m(0, 16 - margin, 16 - marginAdjTop - alignedLengthTop), D, N, S)
+                .withScale(16, maxHeight, 16, 1, 1, midLengthTop / alignedLengthTop)
+                .withTranslate(0, 0, -marginAdjTop)
+                .withRotate(16, maxHeight, 16, -angleBottom, 0, 0));
+        out.add(p(t, null, o(0, 0, 16 - marginAdjTop), s(16, 16, marginAdjTop), m(0, 0, 16 - marginAdjTop), D, N, S)
+                .withSlope(D, (a, b) -> map(16 - marginAdjTop, 16, margin, 0, b))
+                .withTranslate(0, -16 + maxHeight, 0)
+                .withRotate(16, maxHeight, 16, -angleBottom, 0, 0));
+    }
+
+    private static void trapezoidSlope(List<Piece> out, PieceTransform t, double minHeight, double maxHeight, double margin) {
+        final double angleBottom = Math.toDegrees(Math.atan2(maxHeight - minHeight, 16)) + 90;
+        final double marginAdjBottom = margin / Math.tan(Math.toRadians(angleBottom) / 2);
+        final double angleTop = Math.toDegrees(Math.atan2(16, maxHeight - minHeight));
+        final double marginAdjTop = margin / Math.tan(Math.toRadians(angleTop) / 2);
+
+        final double halfLength = Math.sqrt((maxHeight - minHeight) * (maxHeight - minHeight) + 16 * 16) / 2;
+
+        final double midLengthBottom = halfLength - marginAdjBottom;
+        final double marginAdjExcessBottom = marginAdjBottom - Math.floor(marginAdjBottom);
+        final double midLengthTop = halfLength - marginAdjTop;
+        final double marginAdjExcessTop = marginAdjTop - Math.floor(marginAdjTop);
+
+        final double alignedLengthBottom = Math.abs(Math.floor(midLengthBottom + marginAdjExcessBottom) - marginAdjExcessBottom);
+        final double alignedLengthTop = Math.floor(midLengthTop + marginAdjExcessTop) - marginAdjExcessTop;
+
+        if (minHeight == 16 || minHeight == 0) {
+            out.add(p(t, null, o(0, 0, 0), s(16, 16, margin), m(0, 0, 0), U, S)
+                    .withSlope(U, (a, b) -> map(0, margin, minHeight, minHeight - marginAdjBottom, b)));
+        } else {
+            out.add(p(t, null, o(0, 0, 0), s(16, minHeight / 2, margin), m(0, 0, 0), U, S));
+            out.add(p(t, null, o(0, 0, 0), s(16, minHeight / 2, margin), m(0, 16 - minHeight / 2, 0), U, D, S)
+                    .withScale(0, 0, 0, 1, 32 / minHeight, 1)
+                    .withSlope(U, (a, b) -> map(0, margin, 16, 16 - marginAdjBottom / minHeight * 32, b))
+                    .withScale(0, 0, 0, 1, minHeight / 32, 1)
+                    .withTranslate(0, minHeight / 2, 0));
+        }
+        out.add(p(t, null, o(0, 0, margin), s(16, 16, 16 - margin * 2), m(0, 0, margin), U, N, S)
+                .withSlope(U, (a, b) -> map(margin, 16 - margin, minHeight - marginAdjBottom, maxHeight - marginAdjTop, b)));
+        if (maxHeight == 16 || maxHeight == 0) {
+            out.add(p(t, null, o(0, 0, 16 - margin), s(16, 16, margin), m(0, 0, 16 - margin), U, N)
+                    .withSlope(U, (a, b) -> map(16 - margin, 16, maxHeight - marginAdjTop, maxHeight, b)));
+        } else {
+            out.add(p(t, null, o(0, 0, 16 - margin), s(16, maxHeight / 2, margin), m(0, 0, 16 - margin), U, N));
+            out.add(p(t, null, o(0, 16 - maxHeight / 2, 16 - margin), s(16, maxHeight / 2, margin),
+                    m(0, 16 - maxHeight / 2, 16 - margin), U, D, N)
+                    .withScale(16, 16, 16, 1, 32 / maxHeight, 1)
+                    .withSlope(U, (a, b) -> map(16 - margin, 16, 16 - marginAdjTop / maxHeight * 32, 16, b))
+                    .withScale(16, 16, 16, 1, maxHeight / 32, 1)
+                    .withTranslate(0, -16 + maxHeight, 0));
+        }
+        out.add(p(t, null, o(0, 0, 0), s(16, 16, marginAdjBottom), m(0, 0, 0), D, N, S)
+                .withSlope(D, (a, b) -> map(0, marginAdjBottom, 0, margin, b))
+                .withTranslate(0, -16 + minHeight, 0)
+                .withRotate(0, minHeight, 0, 90 - angleBottom, 0, 0));
+        out.add(p(t, null, o(0, maxHeight - margin, 16 - alignedLengthBottom), s(16, margin, alignedLengthBottom),
+                m(0, 16 - margin, marginAdjBottom), D, N, S)
+                .withScale(16, maxHeight, 16, 1, 1, midLengthBottom / alignedLengthBottom)
+                .withTranslate(0, 0, -halfLength)
+                .withRotate(16, maxHeight, 16, 90 - angleBottom, 0, 0));
+        out.add(p(t, null, o(0, maxHeight - margin, 16 - alignedLengthTop), s(16, margin, alignedLengthTop),
+                m(0, 16 - margin, 16 - marginAdjTop - alignedLengthTop), D, N, S)
+                .withScale(16, maxHeight, 16, 1, 1, midLengthTop / alignedLengthTop)
+                .withTranslate(0, 0, -marginAdjTop)
+                .withRotate(16, maxHeight, 16, 90 - angleBottom, 0, 0));
+        out.add(p(t, null, o(0, 0, 16 - marginAdjTop), s(16, 16, marginAdjTop), m(0, 0, 16 - marginAdjTop), D, N, S)
+                .withSlope(D, (a, b) -> map(16 - marginAdjTop, 16, margin, 0, b))
+                .withTranslate(0, -16 + maxHeight, 0)
+                .withRotate(16, maxHeight, 16, 90 - angleBottom, 0, 0));
     }
 
     private static List<Piece> slope(Map<String, String> props) {
