@@ -8,6 +8,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 public final class CopycatShapes {
 
@@ -365,7 +366,7 @@ public final class CopycatShapes {
 
     // ------------------------------------------------------------------
     // Fluid pipes (ports of CopycatFluidPipeModelCore and CopycatStraightPipeModelCore,
-    // enhanced models; rims, drains and casings that depend on neighbours are not drawn)
+    // enhanced models; the bracket is not drawn)
     // ------------------------------------------------------------------
 
     private static final List<String> ALL_DIRECTIONS = List.of("down", "up", "north", "south", "west", "east");
@@ -490,6 +491,244 @@ public final class CopycatShapes {
         out.add(p(t, null, o(4, 5, 0), s(1, 1, 16), m(0, 0, 0), W, U, D, N, S));
         out.add(p(t, null, o(4 + eps, 6 + eps, 0), s(1, 4 - 2 * eps, 3), m(0, 6, 0), U, D, N));
         out.add(p(t, null, o(4 + eps, 6 + eps, 13), s(1, 4 - 2 * eps, 3), m(0, 6, 13), U, D, S));
+    }
+
+    // ------------------------------------------------------------------
+    // Pipe accessories: connections, rims, drains and the casing. In game these come from
+    // FluidTransportBehaviour#getRenderedRimAttachment, which looks at the neighbours. Here the
+    // neighbours are only known by block state, so block entities (brackets, fluid capabilities)
+    // are guessed from the block id.
+    // ------------------------------------------------------------------
+
+    private enum Attachment {
+        NONE, CONNECTION, DETAILED_CONNECTION, RIM, PARTIAL_RIM, DRAIN, PARTIAL_DRAIN;
+
+        Attachment withoutConnector() {
+            return switch (this) {
+                case RIM -> PARTIAL_RIM;
+                case DRAIN -> PARTIAL_DRAIN;
+                default -> this;
+            };
+        }
+    }
+
+    private static final Set<String> FLUID_HANDLERS = Set.of(
+            "create:fluid_tank", "create:creative_fluid_tank", "create:basin", "create:spout",
+            "create:item_drain", "create:portable_fluid_interface", "create:hose_pulley");
+
+    private static boolean isPipe(BlockState s) {
+        String id = s.getFormatted();
+        return id.equals("create:fluid_pipe") || id.equals("copycats:copycat_fluid_pipe");
+    }
+
+    private static boolean isEncasedPipe(BlockState s) {
+        return s.getFormatted().equals("create:encased_fluid_pipe");
+    }
+
+    private static boolean isGlassPipe(BlockState s) {
+        String id = s.getFormatted();
+        return id.equals("create:glass_fluid_pipe") || id.equals("copycats:copycat_glass_fluid_pipe");
+    }
+
+    private static boolean isPump(BlockState s) {
+        return s.getFormatted().equals("create:mechanical_pump");
+    }
+
+    private static boolean isValve(BlockState s) {
+        return s.getFormatted().equals("create:fluid_valve");
+    }
+
+    private static boolean hasFluidHandler(BlockState s) {
+        String id = s.getFormatted();
+        return FLUID_HANDLERS.contains(id) || id.endsWith("_tank");
+    }
+
+    private static String valveAxis(Map<String, String> props) {
+        String facingAxis = axisOfDir(props.getOrDefault("facing", "north"));
+        boolean alongFirst = !bool(props, "axis_along_first_coordinate");
+        for (String axis : List.of("x", "y", "z")) {
+            if (axis.equals(facingAxis)) continue;
+            if (!alongFirst) {
+                alongFirst = true;
+                continue;
+            }
+            return axis;
+        }
+        return null;
+    }
+
+    /** IAxisPipe#getAxisOf */
+    private static String axisPipeAxis(BlockState s) {
+        Map<String, String> props = s.getProperties();
+        if (isGlassPipe(s)) return props.get("axis");
+        if (isValve(s)) return valveAxis(props);
+        if (s.getFormatted().equals("create:smart_fluid_pipe")) {
+            return "wall".equals(props.get("face")) ? "y" : axisOfDir(props.getOrDefault("facing", "north"));
+        }
+        return null;
+    }
+
+    /** FluidPropagator#getStraightPipeAxis */
+    private static String straightPipeAxis(BlockState s) {
+        Map<String, String> props = s.getProperties();
+        if (isPump(s)) return axisOfDir(props.getOrDefault("facing", "north"));
+        if (isGlassPipe(s)) return props.get("axis");
+        if (!isPipe(s)) return null;
+        String found = null;
+        int connections = 0;
+        for (String axis : List.of("x", "y", "z")) {
+            String[] ends = switch (axis) {
+                case "x" -> new String[]{"west", "east"};
+                case "y" -> new String[]{"down", "up"};
+                default -> new String[]{"north", "south"};
+            };
+            boolean a = bool(props, ends[0]), b = bool(props, ends[1]);
+            if (a) connections++;
+            if (b) connections++;
+            if (a && b) {
+                if (found != null) return null;
+                found = axis;
+            }
+        }
+        return connections == 2 ? found : null;
+    }
+
+    /** Whether the neighbour's own FluidTransportBehaviour lets fluid flow towards {@code dir}. */
+    private static boolean neighbourFlowsToward(BlockState s, String dir) {
+        Map<String, String> props = s.getProperties();
+        if (isPipe(s) || isEncasedPipe(s)) return bool(props, dir);
+        if (isPump(s)) return axisOfDir(props.getOrDefault("facing", "north")).equals(axisOfDir(dir));
+        String axis = axisPipeAxis(s);
+        return axis != null && axis.equals(axisOfDir(dir));
+    }
+
+    /** FluidTransportBehaviour#getRenderedRimAttachment, for a side the pipe can flow towards. */
+    private static Attachment baseAttachment(BlockState other, String dir) {
+        Map<String, String> props = other.getProperties();
+        if (isPump(other) && opposite(dir).equals(props.get("facing"))) return Attachment.NONE;
+        if (isEncasedPipe(other) && bool(props, opposite(dir))) return Attachment.RIM;
+        if (hasFluidHandler(other) && !other.getFormatted().equals("create:hose_pulley")) return Attachment.DRAIN;
+        return Attachment.RIM;
+    }
+
+    /** FluidPipeBlockEntity.StandardPipeFluidTransportBehaviour#getRenderedRimAttachment */
+    private static Attachment pipeAttachment(BlockState state, String dir, BlockState other) {
+        Map<String, String> props = state.getProperties();
+        boolean open = bool(props, dir);
+        Attachment attachment = open ? baseAttachment(other, dir) : Attachment.NONE;
+        if (attachment == Attachment.RIM) {
+            if (!isPipe(other) && !isEncasedPipe(other) && !isGlassPipe(other)
+                    && neighbourFlowsToward(other, opposite(dir)))
+                return Attachment.DETAILED_CONNECTION;
+            // FluidPipeBlock#shouldDrawRim; a neighbouring pipe is assumed to have no bracket
+            boolean drawRim = isEncasedPipe(other) || !isPipe(other);
+            if (!drawRim)
+                return axisOfDir(dir).equals(straightPipeAxis(state))
+                        ? Attachment.CONNECTION : Attachment.DETAILED_CONNECTION;
+        }
+        if (attachment == Attachment.NONE && open) return Attachment.DETAILED_CONNECTION;
+        return attachment;
+    }
+
+    /** StraightPipeBlockEntity.StraightPipeFluidTransportBehaviour#getRenderedRimAttachment (glass pipe) */
+    private static Attachment glassPipeAttachment(BlockState state, String dir, BlockState other) {
+        String axis = state.getProperties().getOrDefault("axis", "y");
+        Attachment attachment = axis.equals(axisOfDir(dir)) ? baseAttachment(other, dir) : Attachment.NONE;
+        if (attachment == Attachment.RIM && isPipe(other)) return Attachment.NONE;
+        if (axis.equals(axisPipeAxis(other))) return Attachment.NONE;
+        if (isValve(other) && axisOfDir(dir).equals(valveAxis(other.getProperties()))) return Attachment.NONE;
+        return attachment.withoutConnector();
+    }
+
+    /** FluidPipeBlock#shouldDrawCasing */
+    private static boolean pipeEncased(Map<String, String> props) {
+        for (String axis : List.of("x", "y", "z")) {
+            int connections = 0;
+            for (String dir : ALL_DIRECTIONS) {
+                if (!axisOfDir(dir).equals(axis) && bool(props, dir)) connections++;
+            }
+            if (connections > 2) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Accessory pieces of a copycat fluid pipe or glass fluid pipe.
+     *
+     * @param neighbour the block state next to the pipe, by direction name
+     */
+    public static List<Piece> pipeAccessories(BlockState state, Function<String, BlockState> neighbour) {
+        String id = state.getFormatted();
+        boolean glass = id.equals("copycats:copycat_glass_fluid_pipe");
+        if (!glass && !id.equals("copycats:copycat_fluid_pipe")) return List.of();
+
+        List<Piece> out = new ArrayList<>();
+        for (String dir : ALL_DIRECTIONS) {
+            BlockState other = neighbour.apply(dir);
+            Attachment attachment = glass ? glassPipeAttachment(state, dir, other) : pipeAttachment(state, dir, other);
+            PieceTransform t = "up".equals(dir) || "down".equals(dir)
+                    ? new PieceTransform().rotateX("down".equals(dir) ? 90 : -90)
+                    : new PieceTransform().rotateY(yRot(dir) + 180);
+            switch (attachment) {
+                case CONNECTION -> pipeConnection(out, t);
+                case DETAILED_CONNECTION -> pipeRimConnector(out, t);
+                case RIM -> { pipeRimConnector(out, t); pipeRim(out, t); }
+                case PARTIAL_RIM -> pipeRim(out, t);
+                case DRAIN -> { pipeRimConnector(out, t); pipeDrain(out, t); }
+                case PARTIAL_DRAIN -> pipeDrain(out, t);
+                default -> { }
+            }
+        }
+        if (!glass && pipeEncased(state.getProperties())) pipeEncasing(out);
+        return out;
+    }
+
+    private static void pipeRim(List<Piece> out, PieceTransform t) {
+        out.add(p(t, null, o(3, 3, 0), s(5, 5, 2), m(0, 0, 14), E, U));
+        out.add(p(t, null, o(8, 3, 0), s(5, 5, 2), m(11, 0, 14), W, U));
+        out.add(p(t, null, o(3, 8, 0), s(5, 5, 2), m(0, 11, 14), E, D));
+        out.add(p(t, null, o(8, 8, 0), s(5, 5, 2), m(11, 11, 14), W, D));
+    }
+
+    private static void pipeConnection(List<Piece> out, PieceTransform t) {
+        out.add(p(t, null, o(4, 4, 0), s(4, 4, 4), m(0, 0, 4), E, U, S, N));
+        out.add(p(t, null, o(8, 4, 0), s(4, 4, 4), m(12, 0, 4), W, U, S, N));
+        out.add(p(t, null, o(4, 8, 0), s(4, 4, 4), m(0, 12, 4), E, D, S, N));
+        out.add(p(t, null, o(8, 8, 0), s(4, 4, 4), m(12, 12, 4), W, D, S, N));
+    }
+
+    private static void pipeRimConnector(List<Piece> out, PieceTransform t) {
+        out.add(p(t, null, o(4, 4, 2), s(4, 4, 2), m(0, 0, 0), E, U, S, N));
+        out.add(p(t, null, o(8, 4, 2), s(4, 4, 2), m(12, 0, 0), W, U, S, N));
+        out.add(p(t, null, o(4, 8, 2), s(4, 4, 2), m(0, 12, 0), E, D, S, N));
+        out.add(p(t, null, o(8, 8, 2), s(4, 4, 2), m(12, 12, 0), W, D, S, N));
+        out.add(p(t, null, o(4, 4, 0), s(4, 4, 2), m(0, 0, 4), E, U, S, N));
+        out.add(p(t, null, o(8, 4, 0), s(4, 4, 2), m(12, 0, 4), W, U, S, N));
+        out.add(p(t, null, o(4, 8, 0), s(4, 4, 2), m(0, 12, 4), E, D, S, N));
+        out.add(p(t, null, o(8, 8, 0), s(4, 4, 2), m(12, 12, 4), W, D, S, N));
+    }
+
+    private static void pipeDrain(List<Piece> out, PieceTransform t) {
+        out.add(p(t, null, o(3, 3, -1), s(5, 5, 3), m(0, 0, 13), E, U));
+        out.add(p(t, null, o(8, 3, -1), s(5, 5, 3), m(11, 0, 13), W, U));
+        out.add(p(t, null, o(3, 8, -1), s(5, 5, 3), m(0, 11, 13), E, D));
+        out.add(p(t, null, o(8, 8, -1), s(5, 5, 3), m(11, 11, 13), W, D));
+        out.add(p(t, null, o(5, 5, -4), s(3, 3, 3), m(0, 0, 0), E, U));
+        out.add(p(t, null, o(8, 5, -4), s(3, 3, 3), m(13, 0, 0), W, U));
+        out.add(p(t, null, o(5, 8, -4), s(3, 3, 3), m(0, 13, 0), E, D));
+        out.add(p(t, null, o(8, 8, -4), s(3, 3, 3), m(13, 13, 0), W, D));
+    }
+
+    private static void pipeEncasing(List<Piece> out) {
+        PieceTransform t = new PieceTransform();
+        out.add(p(t, null, o(3, 3, 3), s(5, 5, 5), m(0, 0, 0), E, U, S));
+        out.add(p(t, null, o(8, 3, 3), s(5, 5, 5), m(11, 0, 0), W, U, S));
+        out.add(p(t, null, o(3, 8, 3), s(5, 5, 5), m(0, 11, 0), E, D, S));
+        out.add(p(t, null, o(8, 8, 3), s(5, 5, 5), m(11, 11, 0), W, D, S));
+        out.add(p(t, null, o(3, 3, 8), s(5, 5, 5), m(0, 0, 11), E, U, N));
+        out.add(p(t, null, o(8, 3, 8), s(5, 5, 5), m(11, 0, 11), W, U, N));
+        out.add(p(t, null, o(3, 8, 8), s(5, 5, 5), m(0, 11, 11), E, D, N));
+        out.add(p(t, null, o(8, 8, 8), s(5, 5, 5), m(11, 11, 11), W, D, N));
     }
 
     // ------------------------------------------------------------------

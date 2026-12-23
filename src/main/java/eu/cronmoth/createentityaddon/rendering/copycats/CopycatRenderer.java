@@ -78,6 +78,14 @@ public class CopycatRenderer implements BlockRenderer {
 
         List<Piece> pieces = CopycatShapes.pieces(block.getBlockState());
         if (pieces == null) return;
+        List<Piece> accessories = CopycatShapes.pipeAccessories(block.getBlockState(), dir -> {
+            var v = Direction.fromString(dir).toVector();
+            return block.getNeighborBlock(v.getX(), v.getY(), v.getZ()).getBlockState();
+        });
+        if (!accessories.isEmpty()) {
+            pieces = new java.util.ArrayList<>(pieces);
+            pieces.addAll(accessories);
+        }
 
         Object blockEntity = block.getBlockEntity();
         if (!(blockEntity instanceof CopycatBlockEntity copycatsEntity)) return;
