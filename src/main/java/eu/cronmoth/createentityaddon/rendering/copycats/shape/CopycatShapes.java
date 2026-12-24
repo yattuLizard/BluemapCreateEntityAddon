@@ -51,7 +51,13 @@ public final class CopycatShapes {
 
     public static List<Piece> pieces(BlockState state) {
         Map<String, String> props = state.getProperties();
-        return switch (state.getFormatted()) {
+        String id = state.getFormatted();
+        // Create Connected's copycats are the blocks Copycats+ took over: same names, same block
+        // state properties (Create Connected migrates them 1:1 when Copycats+ is installed)
+        if (id.startsWith("create_connected:") && CREATE_CONNECTED.contains(id.substring(17))) {
+            id = "copycats:" + id.substring(17);
+        }
+        return switch (id) {
             case "copycats:copycat_block", "copycats:copycat_ghost_block" -> fullBlock();
             case "copycats:copycat_slab" -> slab(props);
             case "copycats:copycat_slice" -> slice(props);
@@ -97,6 +103,10 @@ public final class CopycatShapes {
             default -> null;
         };
     }
+
+    private static final Set<String> CREATE_CONNECTED = Set.of(
+            "copycat_block", "copycat_slab", "copycat_beam", "copycat_vertical_step", "copycat_stairs",
+            "copycat_fence", "copycat_fence_gate", "copycat_wall", "copycat_board");
 
     private static final List<String> HORIZONTAL = List.of("south", "west", "north", "east");
     private static final Direction N = Direction.NORTH, E = Direction.EAST, S = Direction.SOUTH,

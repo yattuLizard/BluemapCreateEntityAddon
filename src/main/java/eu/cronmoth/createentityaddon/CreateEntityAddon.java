@@ -46,6 +46,7 @@ public class CreateEntityAddon implements Runnable {
         BlockRendererType.REGISTRY.register(CopycatRenderer.TYPE);
         BlockEntityType.REGISTRY.register(new BlockEntityType.Impl(new Key("create", "copycat"), CopycatBlockEntity.class));
         BlockEntityType.REGISTRY.register(new BlockEntityType.Impl(new Key("copycats", "copycat"), CopycatBlockEntity.class));
+        BlockEntityType.REGISTRY.register(new BlockEntityType.Impl(new Key("create_connected", "copycat"), CopycatBlockEntity.class));
         BlockEntityType.REGISTRY.register(new BlockEntityType.Impl(new Key("copycats", "multistate_copycat"), CopycatBlockEntity.class));
         BlockEntityType.REGISTRY.register(new BlockEntityType.Impl(new Key("copycats", "multistate_ladder_copycat"), CopycatBlockEntity.class));
         // shafts, cogwheels, pipes and sliding doors have their own block entities, with the same Material tag
